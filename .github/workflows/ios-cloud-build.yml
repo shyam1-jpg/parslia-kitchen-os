@@ -12,10 +12,6 @@ on:
         required: true
         default: false
         type: boolean
-  push:
-    branches: [main]
-    paths:
-      - ".github/trigger-app-store-upload"
 
 concurrency:
   group: ios-cloud-build-${{ github.ref }}
@@ -61,7 +57,7 @@ jobs:
   upload:
     name: Sign and upload to App Store Connect
     needs: validate
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.upload_to_app_store) || github.event_name == 'push' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.upload_to_app_store }}
     runs-on: macos-15
     timeout-minutes: 45
     env:
