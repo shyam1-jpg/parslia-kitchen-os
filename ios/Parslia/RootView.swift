@@ -7,6 +7,7 @@ struct RootView: View {
     @EnvironmentObject private var store: SubscriptionStore
     @Environment(\.scenePhase) private var scenePhase
     @State private var showPlans = false
+    @State private var voiceAccessMessage: VoiceInputAccessMessage?
 
     var body: some View {
         NavigationStack {
@@ -16,7 +17,8 @@ struct RootView: View {
                 hasAIImageBooster: store.hasAIImageBooster,
                 signedTransactions: store.signedTransactions,
                 onAccountTokenChanged: { store.setAccountToken($0) },
-                onPurchaseRequested: { showPlans = true }
+                onPurchaseRequested: { showPlans = true },
+                onVoiceAccessNeedsSettings: { voiceAccessMessage = $0 }
             )
                 .navigationTitle("Parslia")
                 .navigationBarTitleDisplayMode(.inline)
@@ -34,6 +36,17 @@ struct RootView: View {
                     }
                 }
                 .sheet(isPresented: $showPlans) { PaywallView() }
+                .alert(
+                    voiceAccessMessage?.title ?? "Voice input",
+                    isPresented: voiceAccessAlertIsPresented
+                ) {
+                    if voiceAccessMessage?.showsSettingsButton == true {
+                        Button("Open Settings") { VoiceInputSettings.open() }
+                    }
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text(voiceAccessMessage?.body ?? "")
+                }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active {
                         Task {
@@ -43,6 +56,13 @@ struct RootView: View {
                     }
                 }
         }
+    }
+
+    private var voiceAccessAlertIsPresented: Binding<Bool> {
+        Binding(
+            get: { voiceAccessMessage != nil },
+            set: { if !$0 { voiceAccessMessage = nil } }
+        )
     }
 }
 
@@ -60,7 +80,11 @@ struct ParsliaBrandMark: View {
 }
 
 struct ParsliaWebView: UIViewRepresentable {
-    private static let appHost = "parslia-kitchen-os-667132.onhercules.app"
+    static let appHost = "parslia-kitchen-os-667132.onhercules.app"
+    static let microphoneHandlerName = "parsliaMicrophone"
+    static var voiceInputScript: String {
+        VoiceInputScript.source(appHost: appHost, handlerName: microphoneHandlerName)
+    }
 
     static func authenticationCallbackURL(_ callback: URL) -> URL? {
         guard callback.scheme == "parslia", callback.host == "auth",
@@ -79,6 +103,7 @@ struct ParsliaWebView: UIViewRepresentable {
     let signedTransactions: [String]
     let onAccountTokenChanged: (UUID?) -> Void
     let onPurchaseRequested: () -> Void
+    let onVoiceAccessNeedsSettings: (VoiceInputAccessMessage) -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
@@ -86,7 +111,8 @@ struct ParsliaWebView: UIViewRepresentable {
             hasAIImageBooster: hasAIImageBooster,
             signedTransactions: signedTransactions,
             onAccountTokenChanged: onAccountTokenChanged,
-            onPurchaseRequested: onPurchaseRequested
+            onPurchaseRequested: onPurchaseRequested,
+            onVoiceAccessNeedsSettings: onVoiceAccessNeedsSettings
         )
     }
 
@@ -139,15 +165,23 @@ struct ParsliaWebView: UIViewRepresentable {
             forMainFrameOnly: true
         )
         configuration.userContentController.addUserScript(purchaseBridge)
+        configuration.userContentController.addUserScript(WKUserScript(
+            source: Self.voiceInputScript,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true
+        ))
         configuration.userContentController.add(context.coordinator, name: "parsliaPurchase")
+        configuration.userContentController.add(context.coordinator, name: Self.microphoneHandlerName)
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
+        view.uiDelegate = context.coordinator
         view.allowsBackForwardNavigationGestures = true
         view.load(URLRequest(url: url))
         return view
     }
 
     func updateUIView(_ uiView: WKWebView, context: Context) {
+        context.coordinator.onVoiceAccessNeedsSettings = onVoiceAccessNeedsSettings
         context.coordinator.update(
             entitlement: entitlement,
             hasAIImageBooster: hasAIImageBooster,
@@ -158,7 +192,9 @@ struct ParsliaWebView: UIViewRepresentable {
 
     static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
         uiView.configuration.userContentController.removeScriptMessageHandler(forName: "parsliaPurchase")
+        uiView.configuration.userContentController.removeScriptMessageHandler(forName: microphoneHandlerName)
         uiView.navigationDelegate = nil
+        uiView.uiDelegate = nil
     }
 
     private static func entitlementJavaScript(
@@ -179,7 +215,7 @@ struct ParsliaWebView: UIViewRepresentable {
         return "window.ParsliaNativeEntitlement=\(json);window.dispatchEvent(new CustomEvent('parslia-entitlement-changed',{detail:window.ParsliaNativeEntitlement}));"
     }
 
-    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler, ASWebAuthenticationPresentationContextProviding {
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, ASWebAuthenticationPresentationContextProviding {
         private var authenticationSession: ASWebAuthenticationSession?
         private weak var authenticationWindow: UIWindow?
         private var entitlement: EntitlementTier
@@ -187,19 +223,23 @@ struct ParsliaWebView: UIViewRepresentable {
         private var signedTransactions: [String]
         private let onAccountTokenChanged: (UUID?) -> Void
         private let onPurchaseRequested: () -> Void
+        var onVoiceAccessNeedsSettings: (VoiceInputAccessMessage) -> Void
+        private var voicePreparation: Task<Void, Never>?
 
         init(
             entitlement: EntitlementTier,
             hasAIImageBooster: Bool,
             signedTransactions: [String],
             onAccountTokenChanged: @escaping (UUID?) -> Void,
-            onPurchaseRequested: @escaping () -> Void
+            onPurchaseRequested: @escaping () -> Void,
+            onVoiceAccessNeedsSettings: @escaping (VoiceInputAccessMessage) -> Void
         ) {
             self.entitlement = entitlement
             self.hasAIImageBooster = hasAIImageBooster
             self.signedTransactions = signedTransactions
             self.onAccountTokenChanged = onAccountTokenChanged
             self.onPurchaseRequested = onPurchaseRequested
+            self.onVoiceAccessNeedsSettings = onVoiceAccessNeedsSettings
         }
 
         func update(entitlement: EntitlementTier, hasAIImageBooster: Bool, signedTransactions: [String]) {
@@ -266,19 +306,114 @@ struct ParsliaWebView: UIViewRepresentable {
             authenticationWindow ?? ASPresentationAnchor()
         }
 
+        func webView(
+            _ webView: WKWebView,
+            requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+            initiatedByFrame _: WKFrameInfo,
+            type: WKMediaCaptureType,
+            decisionHandler: @escaping (WKPermissionDecision) -> Void
+        ) {
+            let kind: WebCaptureKind
+            switch type {
+            case .camera: kind = .camera
+            case .microphone: kind = .microphone
+            case .cameraAndMicrophone: kind = .cameraAndMicrophone
+            @unknown default: kind = .cameraAndMicrophone
+            }
+            let choice = WebMediaCapturePolicy.choice(
+                scheme: origin.`protocol`,
+                host: origin.host,
+                port: origin.port,
+                kind: kind,
+                record: VoicePermissionStatus.currentRecord(),
+                appHost: ParsliaWebView.appHost
+            )
+            switch choice {
+            case .grant:
+                decisionHandler(.grant)
+            case .deny:
+                decisionHandler(.deny)
+            case .showSettings(let message):
+                decisionHandler(.deny)
+                onVoiceAccessNeedsSettings(message)
+            }
+        }
+
         func userContentController(
             _ userContentController: WKUserContentController,
             didReceive message: WKScriptMessage
         ) {
-            guard message.name == "parsliaPurchase",
-                  message.frameInfo.isMainFrame,
+            guard message.frameInfo.isMainFrame,
                   message.frameInfo.securityOrigin.protocol == "https",
                   message.frameInfo.securityOrigin.host == ParsliaWebView.appHost else { return }
-            if let body = message.body as? [String: Any], body.keys.contains("accountToken") {
-                onAccountTokenChanged((body["accountToken"] as? String).flatMap(UUID.init(uuidString:)))
-                return
+            switch message.name {
+            case "parsliaPurchase":
+                if let body = message.body as? [String: Any], body.keys.contains("accountToken") {
+                    onAccountTokenChanged((body["accountToken"] as? String).flatMap(UUID.init(uuidString:)))
+                    return
+                }
+                onPurchaseRequested()
+            case ParsliaWebView.microphoneHandlerName:
+                guard let webView = message.webView else { return }
+                let action = (message.body as? [String: Any])?["action"] as? String
+                switch action {
+                case "prepare":
+                    prepareVoiceInput(in: webView)
+                case "denied":
+                    explainVoiceInputFailure()
+                default:
+                    break
+                }
+            default:
+                break
             }
-            onPurchaseRequested()
+        }
+
+        private func prepareVoiceInput(in webView: WKWebView) {
+            guard voicePreparation == nil else { return }
+            voicePreparation = Task { @MainActor in
+                defer { voicePreparation = nil }
+                let decision = await VoiceInputPreparation.prepare()
+                guard webView.url?.host == ParsliaWebView.appHost else {
+                    await finishVoiceInput(in: webView, granted: false)
+                    return
+                }
+                switch decision {
+                case .startListening:
+                    await finishVoiceInput(in: webView, granted: true)
+                case .showSettings(let message):
+                    onVoiceAccessNeedsSettings(message)
+                    await finishVoiceInput(in: webView, granted: false)
+                case .request:
+                    onVoiceAccessNeedsSettings(.voiceInputOff)
+                    await finishVoiceInput(in: webView, granted: false)
+                }
+            }
+        }
+
+        private func finishVoiceInput(in webView: WKWebView, granted: Bool) async {
+            let script = granted ? "window.parsliaMicrophoneReady(true)" : "window.parsliaMicrophoneReady(false)"
+            _ = try? await webView.evaluateJavaScript(script)
+        }
+
+        private func explainVoiceInputFailure() {
+            Task { @MainActor in
+                let decision = VoiceInputAccess.decision(
+                    record: VoicePermissionStatus.currentRecord(),
+                    speech: VoicePermissionStatus.currentSpeech()
+                )
+                switch decision {
+                case .showSettings(let message):
+                    onVoiceAccessNeedsSettings(message)
+                case .request:
+                    let prepared = await VoiceInputPreparation.prepare()
+                    if case .showSettings(let message) = prepared {
+                        onVoiceAccessNeedsSettings(message)
+                    }
+                case .startListening:
+                    onVoiceAccessNeedsSettings(.couldNotStart)
+                }
+            }
         }
     }
 }

@@ -136,6 +136,10 @@ jobs:
       - name: Archive Parslia
         working-directory: ios
         run: |
+          if [ "$GITHUB_RUN_NUMBER" -le 28 ]; then
+            echo "Build number $GITHUB_RUN_NUMBER is not above the rejected build 28."
+            exit 1
+          fi
           xcodebuild clean archive \
             -project Parslia.xcodeproj \
             -scheme Parslia \

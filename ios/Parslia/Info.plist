@@ -1,3 +1,47 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict></dict></plist>
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleDisplayName</key>
+	<string>Parslia</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>app.parslia.kitchen.auth</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>parslia</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>NSCameraUsageDescription</key>
+	<string>Parslia uses the camera only when you choose to add a kitchen image.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Parslia uses the microphone only when you choose voice input.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Parslia uses your photo library only when you choose an image to add to your kitchen workspace.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Parslia uses speech recognition only when you choose voice input, so it can turn what you say into kitchen commands.</string>
+	<key>UILaunchScreen</key>
+	<dict/>
+</dict>
+</plist>

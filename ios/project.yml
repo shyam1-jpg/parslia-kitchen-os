@@ -31,6 +31,7 @@ targets:
         NSCameraUsageDescription: Parslia uses the camera only when you choose to add a kitchen image.
         NSPhotoLibraryUsageDescription: Parslia uses your photo library only when you choose an image to add to your kitchen workspace.
         NSMicrophoneUsageDescription: Parslia uses the microphone only when you choose voice input.
+        NSSpeechRecognitionUsageDescription: Parslia uses speech recognition only when you choose voice input, so it can turn what you say into kitchen commands.
         ITSAppUsesNonExemptEncryption: false
     scheme:
       testTargets: [ParsliaTests]
